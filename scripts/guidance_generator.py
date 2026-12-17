@@ -74,7 +74,28 @@ def get_worker_category(occupation_label):
             return 'vehicle'
     return 'outdoor'
 
-import json
+GUIDANCE_SCHEMA = types.Schema(
+    type=types.Type.OBJECT,
+    properties={
+        'english': types.Schema(type=types.Type.STRING),
+        'urdu': types.Schema(type=types.Type.STRING),
+    },
+    required=['english', 'urdu'],
+)
+
+
+def _work_rest_for(occupation_label, risk_level):
+    try:
+        from scripts.occupation_classifier import OCCUPATION_PROFILES
+    except ImportError:
+        from occupation_classifier import OCCUPATION_PROFILES
+    if risk_level == 'SAFE':
+        return 60, 0
+    for profile in OCCUPATION_PROFILES.values():
+        if profile['label'] == occupation_label:
+            return profile['work_rest'].get(risk_level.lower(), (60, 0))
+    return 60, 0
+
 
 def generate_guidance(occupation_label, risk_level, wbgt, hour_of_day):
     time_context = (
@@ -97,6 +118,8 @@ def generate_guidance(occupation_label, risk_level, wbgt, hour_of_day):
     else:
         symptom_context = "mild headache, thirst, or slight dizziness"
 
+    work_min, rest_min = _work_rest_for(occupation_label, risk_level)
+
     prompt = f"""You are a heat safety expert advising informal workers in Pakistan.
 
 WORKER SITUATION:
@@ -105,13 +128,17 @@ WORKER SITUATION:
 - WBGT: {wbgt:.1f}°C
 - Risk Level: {risk_level}
 - Time: {time_context}
+- Work-rest schedule: work {work_min} minutes, rest {rest_min} minutes in every hour
 - Recommended Action: {intervention}
 - Warning Symptoms: {symptom_context}
 
 CRITICAL RULES:
-1. English must sound like a helpful friend texting concise advice.
-2. Urdu MUST be in natural Urdu script (اردو) for a worker in Sindh/Karachi.
-3. Provide exactly 3 short bullet points per language.
+1. Write at a fifth-grade reading level. Short sentences, simple words.
+2. Mention the worker's actual tasks, not generic heat advice.
+3. Give the exact work-rest minutes from above.
+4. At most 3 short bullet points per language.
+5. English must sound like a helpful friend texting concise advice.
+6. Urdu MUST be in natural Urdu script (اردو) for a worker in Sindh/Karachi.
 
 Return a JSON object with exactly two keys: "english" and "urdu".
 """
@@ -121,9 +148,9 @@ Return a JSON object with exactly two keys: "english" and "urdu".
             model=MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
-                temperature=0.2,
-                max_output_tokens=800,
-                response_mime_type="application/json"
+                max_output_tokens=2048,
+                response_mime_type="application/json",
+                response_schema=GUIDANCE_SCHEMA,
             )
         )
         data = json.loads(response.text)
