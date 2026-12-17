@@ -1,6 +1,7 @@
 import sys
 import os
 from pathlib import Path
+import re
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -19,7 +20,7 @@ import scripts.guidance_generator as _gg
 # streamlit keeps old modules after a redeploy
 if not hasattr(_fw, 'fetch_all_cities_live'):
     importlib.reload(_fw)
-if not hasattr(_gg, 'GUIDANCE_SCHEMA'):
+if not hasattr(_gg, 'official_guidance'):
     importlib.reload(_gg)
 
 # Unified module imports
@@ -27,10 +28,10 @@ from scripts.fetch_weather import PAKISTAN_CITIES, fetch_all_cities_live
 from scripts.wbgt_calculator import add_wbgt_to_df
 from scripts.occupation_classifier import (
     OCCUPATION_PROFILES, classify_all_occupations,
-    get_work_rest, apply_el_nino_adjustment, EL_NINO_ACTIVE,
-    get_survivability_minutes
+    get_work_rest, apply_el_nino_adjustment, EL_NINO_ACTIVE, classify_risk,
+    low_risk_hours
 )
-from scripts.guidance_generator import generate_guidance
+from scripts.guidance_generator import generate_guidance, official_guidance, hours_text
 
 st.set_page_config(
     page_title="HeatGuard",
@@ -776,6 +777,12 @@ def load_live_all():
         return store['data'], e
 
 
+def bullets_to_lines(text):
+    # one bullet per line in the html cards
+    parts = re.split(r'\n+|\s+(?=•)', text.strip())
+    return '<br>'.join(p.strip() for p in parts if p.strip())
+
+
 def load_all_cities(live_data, el_nino_active=False):
     from scripts.occupation_classifier import classify_risk
 
@@ -844,7 +851,7 @@ with st.sidebar:
         ["Live Forecast (Today)", "2015 Heatwave Validation"]
     )
 
-    el_nino = st.toggle("El Niño Mode (+1.2°C WBGT)", value=True)
+    el_nino = st.toggle("El Niño scenario (+1.2°C WBGT)", value=False)
 
     st.markdown('<div class="sidebar-divider"></div>', unsafe_allow_html=True)
 
@@ -997,9 +1004,9 @@ if el_nino:
 
 # ── METRICS ───────────────────────────────────────────────────────────────
 el_sub = "+1.2°C El Niño applied" if el_nino else "No seasonal adjustment"
-wr_str = (f"Max {wm} min work · {rm} min shade rest per hour"
-          if risk not in ('SAFE','EXTREME')
-          else ("No restriction — stay hydrated" if risk == 'SAFE' else "STOP ALL WORK IMMEDIATELY"))
+wr_str = ("No limit, keep water available" if risk == 'SAFE'
+          else f"Max {wm} min work · {rm} min shade rest per hour"
+               + (" · stop if possible" if risk == 'EXTREME' else ""))
 
 st.markdown(f"""
 <div class="metrics-row">
@@ -1007,7 +1014,7 @@ st.markdown(f"""
     <div class="metric-glow"></div>
     <div class="m-label">Current WBGT</div>
     <div class="m-value">{wbgt_val:.1f}°C</div>
-    <div class="m-sub">Wet-Bulb Globe Temperature — combines heat, humidity and sun to measure what the body actually feels. Above 32°C is lethal for heavy outdoor work.</div>
+    <div class="m-sub">Wet-Bulb Globe Temperature — combines heat, humidity and sun to measure what the body actually feels. Above 32°C is dangerous for heavy outdoor work.</div>
   </div>
   <div class="metric-card" style="--c:#a78bfa">
     <div class="metric-glow"></div>
@@ -1019,7 +1026,7 @@ st.markdown(f"""
     <div class="metric-glow"></div>
     <div class="m-label">At EXTREME Risk</div>
     <div class="m-value">{ex_count}</div>
-    <div class="m-sub">Occupations where WBGT has crossed the lethal threshold — work should stop or be suspended for these categories.</div>
+    <div class="m-sub">Occupations where WBGT is above their EXTREME threshold. Work should be cut back or moved to cooler hours.</div>
   </div>
   <div class="metric-card" style="--c:#94a3b8">
     <div class="metric-glow"></div>
@@ -1031,18 +1038,16 @@ st.markdown(f"""
     <div class="metric-glow"></div>
     <div class="m-label">EXTREME Hours</div>
     <div class="m-value">{ex_hrs}</div>
-    <div class="m-sub">Hours in this dataset where {occ_label[:20]} crossed into lethal WBGT territory.</div>
+    <div class="m-sub">Hours in this dataset where {occ_label[:20]} was above its EXTREME threshold.</div>
   </div>
 </div>
 """, unsafe_allow_html=True)
 
 # ── RISK BANNER ───────────────────────────────────────────────────────────
-surv_minutes = get_survivability_minutes(wbgt_val, occ_key)
-surv_text = (
-    f"Indicative max continuous work without rest: {surv_minutes} min"
-    if surv_minutes > 0
-    else "No safe continuous exposure at this WBGT"
-)
+day_df = df[df['time'].dt.date == cur['time'].date()]
+safe_ranges, has_low_risk = low_risk_hours(day_df, occ_key)
+surv_text = (f"Lower-risk hours today: {hours_text(safe_ranges)}" if has_low_risk
+             else f"No lower-risk hours today · coolest: {hours_text(safe_ranges)}")
 
 st.markdown(f"""
 <div class="risk-banner">
@@ -1113,7 +1118,7 @@ fig2.add_trace(go.Scatter(
     line=dict(color='#a78bfa', width=1.5),
     fillcolor='rgba(167,139,250,0.07)',
     mode='lines',
-    hovertemplate='<b>%{x|%d %b %H:%M}</b><br>OMGI: %{y:.1f}×<extra></extra>'
+    hovertemplate='<b>%{x|%d %b %H:%M}</b><br>OMGI: %{y:.1f}<extra></extra>'
 ))
 fig2.add_hline(y=1.0, line_dash="dot",
                line_color='rgba(255,255,255,0.12)', line_width=1,
@@ -1122,7 +1127,7 @@ fig2.add_hline(y=1.0, line_dash="dot",
                annotation_font_color='rgba(240,236,232,0.2)')
 fig2.add_annotation(
     x=peak_time, y=peak_omgi,
-    text=f"Peak {peak_omgi:.1f}×",
+    text=f"Peak {peak_omgi:.1f}",
     showarrow=True, arrowhead=0, arrowwidth=1,
     arrowcolor='#a78bfa',
     font=dict(color='#c4b5fd', size=10),
@@ -1173,13 +1178,27 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
+off_en, off_ur = official_guidance(occ_label, risk, wbgt_val, cur['time'], safe_ranges, has_low_risk)
+st.markdown(f"""
+<div class="guidance-pair">
+    <div class="g-card" style="border-top-color:#f97316">
+        <div class="g-lang">For officials and employers</div>
+        <div class="g-text">{bullets_to_lines(off_en)}</div>
+    </div>
+    <div class="g-card" style="border-top-color:#f97316">
+        <div class="g-lang">افسران اور مالکان کے لیے</div>
+        <div class="g-text" style="direction: rtl; text-align: right; font-size: 15px; line-height: 2.0; font-family: sans-serif;">{bullets_to_lines(off_ur)}</div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
 bc1, bc2 = st.columns([1, 2])
 with bc1:
-    gen = st.button(f"Generate for {occ_label[:24]}...", type="primary")
+    gen = st.button(f"Worker guidance: {occ_label[:22]}...", type="primary")
 with bc2:
     st.markdown(
         "<div style='padding-top:10px; font-size:11px; color:rgba(240,236,232,0.22); line-height:1.75'>"
-        "AI-generated guidance calibrated to current WBGT and risk level.<br>"
+        "Worker guidance is written by an AI model. The officials' guidance above is fixed text.<br>"
         "Designed for SMS or community health worker delivery."
         "</div>",
         unsafe_allow_html=True
@@ -1189,16 +1208,18 @@ if gen:
     with st.spinner(""):
         try:
             current_hour = cur['time'].hour if isinstance(cur['time'], pd.Timestamp) else now_pk().hour
-            eng_text, urdu_text = generate_guidance(occ_label, risk, wbgt_val, current_hour)
+            eng_text, urdu_text = generate_guidance(occ_label, risk, wbgt_val, current_hour,
+                                                    hours_text(safe_ranges))
+            eng_text, urdu_text = bullets_to_lines(eng_text), bullets_to_lines(urdu_text)
 
             st.markdown(f"""
             <div class="guidance-pair">
                 <div class="g-card" style="border-top-color:#3b82f6">
-                    <div class="g-lang">English Guidance</div>
+                    <div class="g-lang">For the worker</div>
                     <div class="g-text">{eng_text}</div>
                 </div>
                 <div class="g-card" style="border-top-color:#22c55e">
-                    <div class="g-lang">اردو — Urdu Guidance</div>
+                    <div class="g-lang">مزدور کے لیے</div>
                     <div class="g-text" style="direction: rtl; text-align: right; font-size: 15px; line-height: 2.0; font-family: sans-serif;">{urdu_text}</div>
                 </div>
             </div>
@@ -1216,8 +1237,9 @@ if "2015" in view_mode:
     """, unsafe_allow_html=True)
 
     ext_val = int((df[f'risk_{occ_key}'] == 'EXTREME').sum())
-    verdict_col = '#22c55e' if df['WBGT'].max() >= OCCUPATION_PROFILES[occ_key]['thresholds']['extreme'] else '#ef4444'
-    verdict_txt = "✓ Correctly classified EXTREME" if df['WBGT'].max() >= OCCUPATION_PROFILES[occ_key]['thresholds']['extreme'] else "✗ Moderate / High Risk"
+    peak_tier = classify_risk(df['WBGT'].max(), occ_key)
+    verdict_col = RC[peak_tier]['hex']
+    verdict_txt = f"Peak tier: {peak_tier}"
 
     st.markdown(f"""
     <div class="val-row">
@@ -1228,7 +1250,7 @@ if "2015" in view_mode:
         </div>
         <div class="val-card">
             <div class="v-label">Peak OMGI</div>
-            <div class="v-val">{df['OMGI'].max():.1f}×</div>
+            <div class="v-val">{df['OMGI'].max():.1f}</div>
             <div class="v-sub">Thermal gap at peak</div>
         </div>
         <div class="val-card">
@@ -1237,9 +1259,9 @@ if "2015" in view_mode:
             <div class="v-sub">EXTREME hours ({occ_label[:15]})</div>
         </div>
         <div class="val-card">
-            <div class="v-label">Framework Verdict</div>
+            <div class="v-label">Peak Tier</div>
             <div class="v-val" style="color:{verdict_col}; font-size:14px">{verdict_txt}</div>
-            <div class="v-sub">Validated against NIOSH limits</div>
+            <div class="v-sub">Peak WBGT vs this profile's thresholds</div>
         </div>
     </div>
     """, unsafe_allow_html=True)
