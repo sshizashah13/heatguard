@@ -45,23 +45,54 @@ OCCUPATION_CONTEXT = {
     'Ice Factory Worker': 'moving between freezing cold storage and 45C loading docks repeatedly, thermal shock risk',
 }
 
+# things a daily-wage worker can actually do without stopping work
 ACTIONABLE_INTERVENTIONS = {
     'EXTREME': {
-        'outdoor': 'Stop all work. Move to shade or any indoor space immediately. Drink water now.',
-        'indoor_radiant': 'Step away from heat source immediately. Go outside to cooler air. Do not return for 45 minutes.',
-        'vehicle': 'Pull over in shade. Turn off engine. Get out of vehicle. Drink water immediately.',
+        'outdoor': 'Do the heaviest work in the cooler hours. Take short breaks in shade often. Drink water or ORS every 15-20 minutes.',
+        'indoor_radiant': 'Step away from the heat source as often as you can and cool off in moving air. Drink water or ORS every 15-20 minutes.',
+        'vehicle': 'Stop in shade between trips and step out of the vehicle. Drink water or ORS every 15-20 minutes.',
     },
     'HIGH': {
-        'outdoor': 'Find shade for 30 minutes every hour. Drink at least 1 litre of water per hour.',
-        'indoor_radiant': 'Take a 25-minute break away from heat source every hour. Drink water continuously.',
-        'vehicle': 'Stop in shade every 40 minutes. Get out of vehicle. Drink water.',
+        'outdoor': 'Move heavy tasks to the cooler hours. Rest in shade when you can. Drink water every 20 minutes.',
+        'indoor_radiant': 'Take short breaks away from the heat source. Drink water every 20 minutes.',
+        'vehicle': 'Park in shade when you wait. Drink water every 20 minutes.',
     },
     'MODERATE': {
-        'outdoor': 'Rest in shade for 15 minutes every hour. Keep drinking water every 20 minutes.',
-        'indoor_radiant': 'Take short breaks every 50 minutes. Stay hydrated.',
-        'vehicle': 'Stop every 50 minutes. Step out briefly. Drink water.',
+        'outdoor': 'Keep water with you and drink every 20-30 minutes. Rest in shade when you feel tired.',
+        'indoor_radiant': 'Keep water near you. Take short breaks away from the heat source.',
+        'vehicle': 'Keep water in the vehicle. Park in shade when you wait.',
     }
 }
+
+URDU_LABELS = {
+    'Construction Laborer': 'تعمیراتی مزدور',
+    'Rickshaw Driver': 'رکشہ ڈرائیور',
+    'Truck Driver': 'ٹرک ڈرائیور',
+    'Road Paver / Asphalt Layer': 'سڑک بنانے والا مزدور',
+    'Street Vendor (Rehri Wala)': 'ریڑھی والا',
+    'Motorcycle Delivery Rider': 'موٹر سائیکل ڈیلیوری رائیڈر',
+    'Fruit & Vegetable Seller (Sabzi Mandi)': 'سبزی منڈی والا',
+    'Shoe Shiner / Mochi': 'موچی',
+    'Scrap Collector (Kabari Wala)': 'کباڑی والا',
+    'Agricultural Worker': 'کھیت مزدور',
+    'Cotton Picker': 'کپاس چننے والا مزدور',
+    'Fisherman (Machera)': 'مچھیرا',
+    'Salt Pan Worker': 'نمک کے کھیت کا مزدور',
+    'Sanitation / Garbage Collector': 'کچرا اٹھانے والا مزدور',
+    'Street Sweeper': 'سڑک کا خاکروب',
+    'Open Drain Cleaner (Naali Safai Wala)': 'نالی صاف کرنے والا',
+    'Sewage / Manhole Worker': 'گٹر مزدور',
+    'Brick Kiln Worker (Bhatta Mazdoor)': 'بھٹہ مزدور',
+    'Tandoor Baker (Naan Maker)': 'تندور والا',
+    'Textile Mill Worker': 'ٹیکسٹائل مل مزدور',
+    'Glass Factory Worker': 'شیشہ فیکٹری مزدور',
+    'Steel / Glass Furnace Worker': 'بھٹی مزدور (اسٹیل / شیشہ)',
+    'Cement Factory Worker': 'سیمنٹ فیکٹری مزدور',
+    'Ice Factory Worker': 'برف خانے کا مزدور',
+}
+
+TIER_EN = {'EXTREME': 'extreme risk', 'HIGH': 'high risk', 'MODERATE': 'moderate risk', 'SAFE': 'low risk'}
+TIER_UR = {'EXTREME': 'شدید خطرہ', 'HIGH': 'زیادہ خطرہ', 'MODERATE': 'درمیانہ خطرہ', 'SAFE': 'کم خطرہ'}
 
 def get_worker_category(occupation_label):
     indoor_radiant = ['Brick Kiln', 'Tandoor', 'Glass Factory', 'Steel', 'Furnace', 'Textile']
@@ -97,7 +128,40 @@ def _work_rest_for(occupation_label, risk_level):
     return 60, 0
 
 
-def generate_guidance(occupation_label, risk_level, wbgt, hour_of_day):
+def hours_text(ranges):
+    return ', '.join(f'{a:02d}:00-{b:02d}:00' for a, b in ranges) if ranges else ''
+
+
+def official_guidance(occupation_label, risk_level, wbgt, when, ranges, found):
+    # fixed text for officials / employers, no LLM
+    w, r = _work_rest_for(occupation_label, risk_level)
+    occ_ur = URDU_LABELS.get(occupation_label, occupation_label)
+    hrs = hours_text(ranges)
+    t = when.strftime('%H:%M')
+
+    en = [f'• {occupation_label}: {TIER_EN[risk_level]} (WBGT {wbgt:.1f} °C at {t}).']
+    ur = [f'• {occ_ur}: {TIER_UR[risk_level]} (WBGT {wbgt:.1f} °C، وقت {t})۔']
+
+    if risk_level == 'SAFE':
+        en.append('• No work limit needed. Keep drinking water available.')
+        ur.append('• کام کی کوئی حد نہیں۔ پینے کا پانی دستیاب رکھیں۔')
+    else:
+        en.append(f'• Safe limit: {w} min work and {r} min rest in shade each hour.'
+                  + (' Stop this work if possible.' if risk_level == 'EXTREME' else ''))
+        ur.append(f'• محفوظ حد: ہر گھنٹے میں {w} منٹ کام اور {r} منٹ چھاؤں میں آرام۔'
+                  + (' ہو سکے تو یہ کام روک دیں۔' if risk_level == 'EXTREME' else ''))
+
+    if found:
+        en.append(f'• Lower-risk hours today: {hrs}. Move heavy work to these hours. Where there is an employer, rest time should be paid.')
+        ur.append(f'• آج کم خطرے کے اوقات: {hrs}۔ بھاری کام ان اوقات میں کروائیں۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
+    else:
+        en.append(f'• No lower-risk hours today. Coolest hours: {hrs}. Where there is an employer, rest time should be paid.')
+        ur.append(f'• آج کم خطرے کا کوئی وقت نہیں۔ سب سے ٹھنڈے اوقات: {hrs}۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
+
+    return '\n'.join(en), '\n'.join(ur)
+
+
+def generate_guidance(occupation_label, risk_level, wbgt, hour_of_day, cooler_hours=''):
     time_context = (
         "very early morning (pre-dawn work)" if hour_of_day < 6
         else "early morning" if hour_of_day < 9
@@ -110,15 +174,7 @@ def generate_guidance(occupation_label, risk_level, wbgt, hour_of_day):
     worker_context = OCCUPATION_CONTEXT.get(occupation_label, 'working outdoors in direct heat')
     category = get_worker_category(occupation_label)
     intervention = ACTIONABLE_INTERVENTIONS.get(risk_level, {}).get(category, '')
-
-    if risk_level == 'EXTREME':
-        symptom_context = "stopped sweating despite extreme heat, confusion, dizziness, or dry skin"
-    elif risk_level == 'HIGH':
-        symptom_context = "heavy headache, feeling very weak, or fast heart rate"
-    else:
-        symptom_context = "mild headache, thirst, or slight dizziness"
-
-    work_min, rest_min = _work_rest_for(occupation_label, risk_level)
+    cooler = cooler_hours or 'not known'
 
     prompt = f"""You are a heat safety expert advising informal workers in Pakistan.
 
@@ -128,17 +184,19 @@ WORKER SITUATION:
 - WBGT: {wbgt:.1f}°C
 - Risk Level: {risk_level}
 - Time: {time_context}
-- Work-rest schedule: work {work_min} minutes, rest {rest_min} minutes in every hour
-- Recommended Action: {intervention}
-- Warning Symptoms: {symptom_context}
+- Cooler hours today: {cooler}
+- Suggested action: {intervention}
 
 CRITICAL RULES:
-1. Write at a fifth-grade reading level. Short sentences, simple words.
-2. Mention the worker's actual tasks, not generic heat advice.
-3. Give the exact work-rest minutes from above.
-4. At most 3 short bullet points per language.
-5. English must sound like a helpful friend texting concise advice.
-6. Urdu MUST be in natural Urdu script (اردو) for a worker in Sindh/Karachi.
+1. The reader is a daily-wage worker who may lose pay if they stop work. Give steps they can do while still earning.
+2. Write at a fifth-grade reading level. Short sentences, everyday words.
+3. Mention the worker's actual tasks, not generic heat advice.
+4. Tell them to do the heaviest tasks in the cooler hours above, with short breaks in shade.
+5. Only suggest cheap things they can get: water, ORS or salt-sugar water, a wet cloth on the head and neck, shade.
+6. One point must say: if they stop sweating, feel confused or faint, stop work at once, get to shade, pour water on the body and call 1122 or Edhi 115.
+7. At most 3 short bullet points per language.
+8. English must sound like a helpful friend texting.
+9. Urdu MUST be in Urdu script (اردو), in simple spoken Urdu a worker in Karachi uses, not formal or bookish words.
 
 Return a JSON object with exactly two keys: "english" and "urdu".
 """
@@ -154,21 +212,22 @@ Return a JSON object with exactly two keys: "english" and "urdu".
             )
         )
         data = json.loads(response.text)
-        
         eng = str(data.get("english", "")).strip()
         urdu = str(data.get("urdu", "")).strip()
         return eng, urdu
 
     except Exception as e:
-        if risk_level == 'EXTREME':
-            return (
-                "• Right now: Stop work immediately and move to shade\n• You have: STOP IMMEDIATELY\n• Watch for: If you stop sweating or feel confused, call for help now",
-                "• ابھی کریں: کام فوراً بند کریں اور چھاؤں میں جائیں\n• کتنا کام: بالکل کام نہیں، ابھی رکیں\n• خبردار: اگر پسینہ بند ہو جائے یا چکر آئیں، فوراً مدد لیں"
-            )
+        hrs_en = f' ({cooler_hours})' if cooler_hours else ''
         return (
-            "• Right now: Take a break in shade and drink water\n• You have: Rest 15 mins per hour\n• Watch for: Mild headache or dizziness",
-            "• ابھی کریں: چھاؤں میں بیٹھیں اور پانی پیئیں\n• کتنا کام: ہر گھنٹے ۱۵ منٹ آرام کریں\n• خبردار: ہلکا سر درد یا چکر آنے کا دھیان رکھیں"
+            f"• Do your heaviest work in the cooler hours{hrs_en}. Take short breaks in shade.\n"
+            "• Drink water or ORS every 15-20 minutes. Put a wet cloth on your head and neck.\n"
+            "• If you stop sweating, feel confused or faint: stop work, go to shade, pour water on your body, call 1122 or Edhi 115.",
+            f"• سب سے بھاری کام ٹھنڈے وقت میں کریں{hrs_en}۔ تھوڑی تھوڑی دیر چھاؤں میں آرام کریں۔\n"
+            "• ہر 15-20 منٹ بعد پانی یا او آر ایس پیئیں۔ سر اور گردن پر گیلا کپڑا رکھیں۔\n"
+            "• اگر پسینہ آنا بند ہو جائے، چکر آئیں یا بےہوشی لگے: کام چھوڑ دیں، چھاؤں میں جائیں، جسم پر پانی ڈالیں، 1122 یا ایدھی 115 پر کال کریں۔"
         )
+
+
 def generate_all_sample_guidance():
     from occupation_classifier import OCCUPATION_PROFILES
 
