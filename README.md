@@ -79,9 +79,13 @@ heatguard/
 │   ├── occupation_classifier.py   # 24 profile thresholds, NIOSH schedules, OMGI
 │   ├── threshold_check.py         # Profile threshold & NIOSH formula verification
 │   ├── sustained_exposure.py      # Multi-day exposure run analysis script
+│   ├── make_figures.py            # Draws Fig. 1 (hourly WBGT, 18–25 June 2015)
 │   └── guidance_generator.py      # Gemini structured JSON bilingual guidance engine
+├── figures/
+│   └── fig1_wbgt_2015.png / .pdf  # Fig. 1 of the paper
 └── data/
-    └── karachi_2015_heatwave.csv  # Historical ERA5 meteorological dataset (192 records)
+    ├── karachi_2015_heatwave.csv  # Historical ERA5 meteorological dataset (192 records)
+    └── sustained_exposure_2015.csv # EXTREME hours and longest runs per profile (Table II)
 
 ```
 
