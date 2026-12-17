@@ -91,6 +91,15 @@ URDU_LABELS = {
     'Ice Factory Worker': 'برف خانے کا مزدور',
 }
 
+DANGER_EN = "• If you stop sweating, feel confused or faint: stop work, go to shade, pour water on your body, call 1122 or Edhi 115."
+DANGER_UR = "• اگر پسینہ آنا بند ہو جائے، دماغ الجھنے لگے یا بےہوشی لگے: کام چھوڑ دیں، چھاؤں میں جائیں، جسم پر پانی ڈالیں، 1122 یا ایدھی 115 پر کال کریں۔"
+
+
+def ltr(text):
+    # keep numbers/latin text in order inside urdu (right-to-left) lines
+    return f'\u2066{text}\u2069'
+
+
 TIER_EN = {'EXTREME': 'extreme risk', 'HIGH': 'high risk', 'MODERATE': 'moderate risk', 'SAFE': 'low risk'}
 TIER_UR = {'EXTREME': 'شدید خطرہ', 'HIGH': 'زیادہ خطرہ', 'MODERATE': 'درمیانہ خطرہ', 'SAFE': 'کم خطرہ'}
 
@@ -140,7 +149,7 @@ def official_guidance(occupation_label, risk_level, wbgt, when, ranges, found):
     t = when.strftime('%H:%M')
 
     en = [f'• {occupation_label}: {TIER_EN[risk_level]} (WBGT {wbgt:.1f} °C at {t}).']
-    ur = [f'• {occ_ur}: {TIER_UR[risk_level]} (WBGT {wbgt:.1f} °C، وقت {t})۔']
+    ur = [f'• {occ_ur}: {TIER_UR[risk_level]}، {ltr(f"WBGT {wbgt:.1f} °C")}، وقت {ltr(t)}۔']
 
     if risk_level == 'SAFE':
         en.append('• No work limit needed. Keep drinking water available.')
@@ -153,10 +162,10 @@ def official_guidance(occupation_label, risk_level, wbgt, when, ranges, found):
 
     if found:
         en.append(f'• Lower-risk hours today: {hrs}. Move heavy work to these hours. Where there is an employer, rest time should be paid.')
-        ur.append(f'• آج کم خطرے کے اوقات: {hrs}۔ بھاری کام ان اوقات میں کروائیں۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
+        ur.append(f'• آج کم خطرے کے اوقات: {ltr(hrs)}۔ بھاری کام ان اوقات میں کروائیں۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
     else:
         en.append(f'• No lower-risk hours today. Coolest hours: {hrs}. Where there is an employer, rest time should be paid.')
-        ur.append(f'• آج کم خطرے کا کوئی وقت نہیں۔ سب سے ٹھنڈے اوقات: {hrs}۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
+        ur.append(f'• آج کم خطرے کا کوئی وقت نہیں۔ سب سے ٹھنڈے اوقات: {ltr(hrs)}۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
 
     return '\n'.join(en), '\n'.join(ur)
 
@@ -193,8 +202,8 @@ CRITICAL RULES:
 3. Mention the worker's actual tasks, not generic heat advice.
 4. Tell them to do the heaviest tasks in the cooler hours above, with short breaks in shade.
 5. Only suggest cheap things they can get: water, ORS or salt-sugar water, a wet cloth on the head and neck, shade.
-6. One point must say: if they stop sweating, feel confused or faint, stop work at once, get to shade, pour water on the body and call 1122 or Edhi 115.
-7. At most 3 short bullet points per language.
+6. Do not write about danger signs or emergency numbers; that line is added separately.
+7. At most 2 short bullet points per language.
 8. English must sound like a helpful friend texting.
 9. Urdu MUST be in Urdu script (اردو), in simple spoken Urdu a worker in Karachi uses, not formal or bookish words.
 
@@ -214,17 +223,16 @@ Return a JSON object with exactly two keys: "english" and "urdu".
         data = json.loads(response.text)
         eng = str(data.get("english", "")).strip()
         urdu = str(data.get("urdu", "")).strip()
-        return eng, urdu
+        return f"{eng}\n{DANGER_EN}", f"{urdu}\n{DANGER_UR}"
 
     except Exception as e:
         hrs_en = f' ({cooler_hours})' if cooler_hours else ''
+        hrs_ur = f' ({ltr(cooler_hours)})' if cooler_hours else ''
         return (
             f"• Do your heaviest work in the cooler hours{hrs_en}. Take short breaks in shade.\n"
-            "• Drink water or ORS every 15-20 minutes. Put a wet cloth on your head and neck.\n"
-            "• If you stop sweating, feel confused or faint: stop work, go to shade, pour water on your body, call 1122 or Edhi 115.",
-            f"• سب سے بھاری کام ٹھنڈے وقت میں کریں{hrs_en}۔ تھوڑی تھوڑی دیر چھاؤں میں آرام کریں۔\n"
-            "• ہر 15-20 منٹ بعد پانی یا او آر ایس پیئیں۔ سر اور گردن پر گیلا کپڑا رکھیں۔\n"
-            "• اگر پسینہ آنا بند ہو جائے، چکر آئیں یا بےہوشی لگے: کام چھوڑ دیں، چھاؤں میں جائیں، جسم پر پانی ڈالیں، 1122 یا ایدھی 115 پر کال کریں۔"
+            "• Drink water or ORS every 15-20 minutes. Put a wet cloth on your head and neck.\n" + DANGER_EN,
+            f"• سب سے بھاری کام ٹھنڈے وقت میں کریں{hrs_ur}۔ تھوڑی تھوڑی دیر چھاؤں میں آرام کریں۔\n"
+            "• ہر 15-20 منٹ بعد پانی یا او آر ایس پیئیں۔ سر اور گردن پر گیلا کپڑا رکھیں۔\n" + DANGER_UR
         )
 
 
