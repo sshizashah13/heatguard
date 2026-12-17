@@ -1,7 +1,9 @@
 import sys
 import os
 from pathlib import Path
+import time
 from datetime import datetime
+from zoneinfo import ZoneInfo
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -11,8 +13,17 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.append(str(ROOT_DIR))
 
+import importlib
+import scripts.fetch_weather as _fw
+import scripts.guidance_generator as _gg
+# streamlit keeps old modules after a redeploy
+if not hasattr(_fw, 'fetch_all_cities_live'):
+    importlib.reload(_fw)
+if not hasattr(_gg, 'GUIDANCE_SCHEMA'):
+    importlib.reload(_gg)
+
 # Unified module imports
-from scripts.fetch_weather import PAKISTAN_CITIES, fetch_weather
+from scripts.fetch_weather import PAKISTAN_CITIES, fetch_all_cities_live
 from scripts.wbgt_calculator import add_wbgt_to_df
 from scripts.occupation_classifier import (
     OCCUPATION_PROFILES, classify_all_occupations,
@@ -726,32 +737,52 @@ PT = dict(
 )
 
 # ── DATA ───────────────────────────────────────────────────────────────────
-@st.cache_data(ttl=1800)
-def load_live(city='Karachi'):
-    df = fetch_weather(city=city)
-    return add_wbgt_to_df(df)
+PK_TZ = ZoneInfo('Asia/Karachi')
+RETRY_AFTER_FAIL = 300  # seconds
 
-@st.cache_data(ttl=1800)
-def load_all_cities(el_nino_active=False):
-    import sys
-    import os
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-    from scripts.fetch_weather import fetch_weather, PAKISTAN_CITIES
-    from scripts.wbgt_calculator import add_wbgt_to_df
-    from scripts.occupation_classifier import classify_risk, apply_el_nino_adjustment
-    from datetime import datetime
+def now_pk():
+    # server is on UTC
+    return datetime.now(PK_TZ).replace(tzinfo=None)
+
+
+def current_row(df):
+    now = now_pk()
+    rows = df[(df['time'].dt.date == now.date()) & (df['time'].dt.hour == now.hour)]
+    return rows.iloc[0] if len(rows) else df.iloc[0]
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _fetch_live_all():
+    return {c: add_wbgt_to_df(df) for c, df in fetch_all_cities_live().items()}
+
+
+@st.cache_resource
+def _live_store():
+    return {'data': None, 'fetched_at': None, 'failed_at': 0.0}
+
+
+def load_live_all():
+    store = _live_store()
+    recently_failed = time.time() - store['failed_at'] < RETRY_AFTER_FAIL
+    if recently_failed and store['data'] is not None:
+        return store['data'], 'cooldown'
+    try:
+        data = _fetch_live_all()
+        store['data'], store['fetched_at'] = data, now_pk()
+        return data, None
+    except Exception as e:
+        store['failed_at'] = time.time()
+        return store['data'], e
+
+
+def load_all_cities(live_data, el_nino_active=False):
+    from scripts.occupation_classifier import classify_risk
 
     results = []
-    nh = datetime.now().hour
-
-    for city_name in PAKISTAN_CITIES:
+    for city_name, df_city in (live_data or {}).items():
         try:
-            df_city = fetch_weather(city=city_name)
-            df_city = add_wbgt_to_df(df_city)
-
-            rows = df_city[df_city['time'].dt.hour == nh]
-            cur_city = rows.iloc[0] if len(rows) else df_city.iloc[0]
+            cur_city = current_row(df_city)
 
             wbgt = float(cur_city['WBGT'])
             if el_nino_active:
@@ -866,28 +897,31 @@ with st.sidebar:
 
 # ── LOAD DATA ──────────────────────────────────────────────────────────────
 with st.spinner(""):
-    try:
-        if "Live" in view_mode:
-            df = load_live(city).copy()
-            dlabel = "LIVE"
-        else:
-            df = load_2015().copy()
-            dlabel = "2015 HEATWAVE"
+    live_data, live_error = load_live_all()
 
-        if el_nino and "Live" in view_mode:
-            df['WBGT'] = df['WBGT'].apply(apply_el_nino_adjustment)
+    if "Live" in view_mode and live_data is None:
+        st.warning("Live data unavailable right now (Open-Meteo limit). Showing 2015 data, try again in a few minutes.")
+        view_mode = "2015 Heatwave Validation"
+    elif "Live" in view_mode and live_error is not None:
+        fetched = _live_store()['fetched_at']
+        st.info(f"Couldn't refresh live data, showing data from {fetched:%H:%M} PKT.")
 
-        df = classify_all_occupations(df)
-    except Exception as e:
-        st.error(f"Data error: {e}")
-        st.stop()
+    if "Live" in view_mode:
+        df = live_data[city].copy()
+        dlabel = "LIVE"
+    else:
+        df = load_2015().copy()
+        dlabel = "2015 HEATWAVE"
+
+    if el_nino and "Live" in view_mode:
+        df['WBGT'] = df['WBGT'].apply(apply_el_nino_adjustment)
+
+    df = classify_all_occupations(df)
 
 occ_label = OCCUPATION_PROFILES[occ_key]['label']
 
 if "Live" in view_mode:
-    nh = datetime.now().hour
-    rows = df[df['time'].dt.hour == nh]
-    cur = rows.iloc[0] if len(rows) else df.iloc[0]
+    cur = current_row(df)
 else:
 
     cur = df.iloc[df['WBGT'].argmax()]
@@ -901,7 +935,7 @@ ex_count = sum(1 for o in OCCUPATION_PROFILES if cur[f'risk_{o}'] == 'EXTREME')
 ex_hrs   = int((df[f'risk_{occ_key}'] == 'EXTREME').sum())
 
 # ── TOPBAR ────────────────────────────────────────────────────────────────
-now_str = datetime.now().strftime("%d %b %Y · %H:%M")
+now_str = now_pk().strftime("%d %b %Y · %H:%M")
 st.markdown(f"""
 <div class="topbar">
     <div class="topbar-page">Dashboard</div>
@@ -1152,7 +1186,7 @@ with bc2:
 if gen:
     with st.spinner(""):
         try:
-            current_hour = cur['time'].hour if isinstance(cur['time'], pd.Timestamp) else datetime.now().hour
+            current_hour = cur['time'].hour if isinstance(cur['time'], pd.Timestamp) else now_pk().hour
             eng_text, urdu_text = generate_guidance(occ_label, risk, wbgt_val, current_hour)
 
             st.markdown(f"""
@@ -1217,10 +1251,11 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-with st.spinner("Fetching all 13 cities..."):
-    city_df = load_all_cities(el_nino_active=el_nino)
+city_df = load_all_cities(live_data, el_nino_active=el_nino)
 
-if not city_df.empty:
+if city_df.empty:
+    st.info("City rankings unavailable until live data loads.")
+else:
     def style_risk(val):
         colors = {
             'EXTREME': 'background-color: rgba(239,68,68,0.2); color: #ef4444',

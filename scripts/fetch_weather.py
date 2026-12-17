@@ -1,6 +1,8 @@
 import os
 import requests
 import pandas as pd
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 PAKISTAN_CITIES = {
     'Karachi':     (24.8607,  67.0011),
@@ -18,42 +20,82 @@ PAKISTAN_CITIES = {
     'Jamshoro':    (25.4305,  68.2802),
 }
 
-def fetch_weather(start_date=None, end_date=None, city='Karachi'):
-    lat, lon = PAKISTAN_CITIES.get(city, PAKISTAN_CITIES['Karachi'])
+FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
+ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive'
+HOURLY_VARS = 'temperature_2m,relative_humidity_2m,wind_speed_10m,shortwave_radiation'
+RENAME = {
+    'temperature_2m': 'temp_c',
+    'relative_humidity_2m': 'rh_pct',
+    'wind_speed_10m': 'wind_ms',
+    'shortwave_radiation': 'solar_wm2',
+}
 
-    params = {
-        'latitude': lat,
-        'longitude': lon,
-        'hourly': 'temperature_2m,relative_humidity_2m,wind_speed_10m,shortwave_radiation',
+
+def _session():
+    retry = Retry(
+        total=2,
+        backoff_factor=1,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=('GET',),
+        respect_retry_after_header=False,
+    )
+    s = requests.Session()
+    s.mount('https://', HTTPAdapter(max_retries=retry))
+    return s
+
+
+_SESSION = _session()
+
+
+def _to_df(block):
+    df = pd.DataFrame(block['hourly'])
+    df['time'] = pd.to_datetime(df['time'])
+    return df.rename(columns=RENAME)
+
+
+def _base_params():
+    return {
+        'hourly': HOURLY_VARS,
         'timezone': 'Asia/Karachi',
-        'wind_speed_unit': 'ms'
+        'wind_speed_unit': 'ms',
     }
 
+
+def fetch_weather(start_date=None, end_date=None, city='Karachi'):
+    lat, lon = PAKISTAN_CITIES.get(city, PAKISTAN_CITIES['Karachi'])
+    params = {**_base_params(), 'latitude': lat, 'longitude': lon}
+
     if start_date:
-        url = 'https://archive-api.open-meteo.com/v1/archive'
+        url = ARCHIVE_URL
         params['start_date'] = start_date
         params['end_date'] = end_date
     else:
-        url = 'https://api.open-meteo.com/v1/forecast'
+        url = FORECAST_URL
 
-    response = requests.get(url, params=params)
+    response = _SESSION.get(url, params=params, timeout=30)
+    response.raise_for_status()
+    return _to_df(response.json())
+
+
+def fetch_all_cities_live(cities=None):
+    # all cities in one request (open-meteo takes comma-separated lat/lon)
+    cities = list(cities or PAKISTAN_CITIES)
+    coords = [PAKISTAN_CITIES[c] for c in cities]
+    params = {
+        **_base_params(),
+        'latitude': ','.join(str(lat) for lat, _ in coords),
+        'longitude': ','.join(str(lon) for _, lon in coords),
+    }
+    response = _SESSION.get(FORECAST_URL, params=params, timeout=30)
     response.raise_for_status()
     data = response.json()
+    if isinstance(data, dict):
+        data = [data]
+    return {c: _to_df(block) for c, block in zip(cities, data)}
 
-    df = pd.DataFrame(data['hourly'])
-    df['time'] = pd.to_datetime(df['time'])
-    
-    
-    df = df.rename(columns={
-        'temperature_2m': 'temp_c',
-        'relative_humidity_2m': 'rh_pct',
-        'wind_speed_10m': 'wind_ms',
-        'shortwave_radiation': 'solar_wm2'
-    })
-    return df
 
 if __name__ == '__main__':
-    
+
     os.makedirs('data', exist_ok=True)
 
     # Live forecast
