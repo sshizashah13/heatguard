@@ -15,13 +15,9 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.append(str(ROOT_DIR))
 
 import importlib
-import scripts.fetch_weather as _fw
-import scripts.guidance_generator as _gg
-# streamlit keeps old modules after a redeploy
-if not hasattr(_fw, 'fetch_all_cities_live'):
-    importlib.reload(_fw)
-if not hasattr(_gg, 'official_guidance'):
-    importlib.reload(_gg)
+# streamlit keeps old modules after a redeploy, so reload ours on each run
+for _m in ('wbgt_calculator', 'fetch_weather', 'occupation_classifier', 'guidance_generator'):
+    importlib.reload(importlib.import_module(f'scripts.{_m}'))
 
 # Unified module imports
 from scripts.fetch_weather import PAKISTAN_CITIES, fetch_all_cities_live
