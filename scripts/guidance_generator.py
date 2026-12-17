@@ -97,7 +97,7 @@ DANGER_UR = "• اگر پسینہ آنا بند ہو جائے، دماغ الج
 
 def ltr(text):
     # keep numbers/latin text in order inside urdu (right-to-left) lines
-    return f'\u2066{text}\u2069'
+    return '\u2066' + text.replace(' ', '\u00a0') + '\u2069'
 
 
 TIER_EN = {'EXTREME': 'extreme risk', 'HIGH': 'high risk', 'MODERATE': 'moderate risk', 'SAFE': 'low risk'}

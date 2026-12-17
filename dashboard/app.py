@@ -1154,8 +1154,7 @@ for occ, profile in sorted_occs:
     bg  = RC[r]['bg']
     brd = RC[r]['border']
     w, rest = get_work_rest(r, occ)
-    wr_txt = (f"{w}m work / {rest}m rest" if r not in ('SAFE','EXTREME')
-              else ("no restriction" if r == 'SAFE' else "STOP WORK"))
+    wr_txt = "no limit" if r == 'SAFE' else f"{w}m work / {rest}m rest"
     occ_html += f"""
     <div class="occ-row">
         <div class="occ-stripe" style="background:{col}; opacity:0.65"></div>
