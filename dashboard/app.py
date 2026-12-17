@@ -1169,7 +1169,7 @@ st.markdown(occ_html, unsafe_allow_html=True)
 st.markdown("""
 <div class="section-hdr" style="margin-top:36px">
     <div class="sec-title">Bilingual Safety Guidance</div>
-    <div class="sec-cap">English + Urdu · Occupation-specific · 5th-grade literacy</div>
+    <div class="sec-cap">English + Urdu · Occupation-specific</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -1184,6 +1184,13 @@ st.markdown(f"""
         <div class="g-lang">افسران اور مالکان کے لیے</div>
         <div class="g-text" style="direction: rtl; text-align: right; font-size: 15px; line-height: 2.0; font-family: sans-serif;">{bullets_to_lines(off_ur)}</div>
     </div>
+</div>
+""", unsafe_allow_html=True)
+
+st.markdown("""
+<div class="section-hdr" style="margin-top:36px">
+    <div class="sec-title" style="font-size:12px">For the worker</div>
+    <div class="sec-cap">English + Urdu · 5th-grade literacy</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -1210,11 +1217,11 @@ if gen:
             st.markdown(f"""
             <div class="guidance-pair">
                 <div class="g-card" style="border-top-color:#3b82f6">
-                    <div class="g-lang">For the worker</div>
+                    <div class="g-lang">English</div>
                     <div class="g-text">{eng_text}</div>
                 </div>
                 <div class="g-card" style="border-top-color:#22c55e">
-                    <div class="g-lang">مزدور کے لیے</div>
+                    <div class="g-lang">اردو</div>
                     <div class="g-text" style="direction: rtl; text-align: right; font-size: 15px; line-height: 2.0; font-family: sans-serif;">{urdu_text}</div>
                 </div>
             </div>
