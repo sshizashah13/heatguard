@@ -978,7 +978,9 @@ st.markdown(f"""
 
 # ── EL NIÑO ALERT ─────────────────────────────────────────────────────────
 if el_nino:
-    st.markdown("""
+    el_scope = ("WBGT elevated +1.2°C on the live forecast." if "Live" in view_mode
+                else "Not applied to the 2015 validation data.")
+    st.markdown(f"""
     <div class="alert-strip">
         <span style="color:#dc2626; font-size:13px; flex-shrink:0">⚠</span>
         <span>
@@ -986,7 +988,7 @@ if el_nino:
             WHO–WMO (Sept 2026): declared a "significant public health threat."
             Climate Impact Lab projects 451,000 additional heat deaths globally through Feb 2027.
             El Niño is a periodic warming of Pacific Ocean temperatures that raises global land temperatures — Pakistan typically sees 1–2°C above normal during active phases.
-            WBGT elevated +1.2°C across all classifications on this dashboard.
+            {el_scope}
             &nbsp;<a href="https://www.dawn.com/news/2032114" target="_blank"
             style="color:#f97316; text-decoration:none; font-size:11px">Read →</a>
         </span>
