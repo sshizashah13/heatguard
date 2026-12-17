@@ -212,69 +212,28 @@ def calculate_omgi(wbgt):
     gap = (wbgt - office_wbgt) / (extreme_threshold - office_wbgt)
     return round(max(1.0, gap * 10), 1)
 
-# NIOSH REL maximum exposure duration lookup
-# Values represent maximum continuous work minutes before mandatory rest
-# at given WBGT levels for each metabolic rate category
-NIOSH_MAX_EXPOSURE = {
-    'heavy': {
-        # WBGT threshold: max minutes continuous exposure
-        25: 60, 26: 50, 27: 40, 28: 30, 29: 20,
-        30: 15, 31: 10, 32: 5, 33: 0, 34: 0
-    },
-    'moderate': {
-        26: 60, 27: 55, 28: 50, 29: 40, 30: 30,
-        31: 20, 32: 15, 33: 10, 34: 5, 35: 0
-    },
-    'light': {
-        28: 60, 29: 60, 30: 55, 31: 50, 32: 40,
-        33: 30, 34: 20, 35: 10, 36: 5, 37: 0
-    }
-}
-
-METABOLIC_CATEGORY = {
-    'construction_laborer': 'heavy',
-    'road_paver': 'heavy',
-    'agricultural_worker': 'heavy',
-    'cotton_picker': 'heavy',
-    'brick_kiln_worker': 'heavy',
-    'steel_furnace_worker': 'heavy',
-    'glass_factory_worker': 'heavy',
-    'naali_safai': 'heavy',
-    'kabari_wala': 'moderate',
-    'garbage_collector': 'moderate',
-    'sweeper': 'moderate',
-    'fisherman': 'moderate',
-    'sewage_worker': 'heavy',
-    'delivery_rider': 'moderate',
-    'rickshaw_driver': 'moderate',
-    'street_vendor': 'light',
-    'sabzi_mandi_seller': 'light',
-    'shoe_shiner': 'light',
-    'tandoor_baker': 'heavy',
-    'textile_mill_worker': 'moderate',
-    'cement_factory_worker': 'moderate',
-    'truck_driver': 'light',
-    'salt_pan_worker': 'heavy',
-    'ice_factory_worker': 'moderate',
-}
-
-def get_survivability_minutes(wbgt, occupation_key):
-    """
-    Returns maximum safe continuous exposure in minutes before mandatory rest.
-    Derived from NIOSH (2016) REL tables, Table B-1.
-    Returns 0 if WBGT exceeds all safe thresholds.
-    """
-    category = METABOLIC_CATEGORY.get(occupation_key, 'moderate')
-    table = NIOSH_MAX_EXPOSURE.get(category, {})
-
-    wbgt_rounded = int(round(wbgt))
-
-    applicable = {k: v for k, v in table.items() if k <= wbgt_rounded}
-    if not applicable:
-        return 60  # Below all thresholds: safe
-
-    closest_key = max(applicable.keys())
-    return applicable[closest_key]
+def low_risk_hours(day_df, occupation, first_hour=5, last_hour=22):
+    # working hours below HIGH as (start, end) ranges; if none, the 3 coolest hours
+    t = OCCUPATION_PROFILES[occupation]['thresholds']
+    hrs = day_df['time'].dt.hour
+    day_df = day_df[(hrs >= first_hour) & (hrs < last_hour)].sort_values('time')
+    ok = day_df[day_df['WBGT'] < t['high']]
+    found = len(ok) > 0
+    if not found:
+        ok = day_df.nsmallest(3, 'WBGT').sort_values('time')
+    hours = sorted(ok['time'].dt.hour)
+    ranges, start, prev = [], None, None
+    for h in hours:
+        if start is None:
+            start = prev = h
+        elif h == prev + 1:
+            prev = h
+        else:
+            ranges.append((start, prev + 1))
+            start = prev = h
+    if start is not None:
+        ranges.append((start, prev + 1))
+    return ranges, found
 
 def classify_all_occupations(df):
     for occ in OCCUPATION_PROFILES:
