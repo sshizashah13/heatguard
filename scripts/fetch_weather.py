@@ -22,12 +22,13 @@ PAKISTAN_CITIES = {
 
 FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
 ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive'
-HOURLY_VARS = 'temperature_2m,relative_humidity_2m,wind_speed_10m,shortwave_radiation'
+HOURLY_VARS = 'temperature_2m,relative_humidity_2m,wind_speed_10m,shortwave_radiation,surface_pressure'
 RENAME = {
     'temperature_2m': 'temp_c',
     'relative_humidity_2m': 'rh_pct',
     'wind_speed_10m': 'wind_ms',
     'shortwave_radiation': 'solar_wm2',
+    'surface_pressure': 'pressure_hpa',
 }
 
 
