@@ -1,14 +1,11 @@
-import math
 import os
 import sys
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from scripts.occupation_classifier import OCCUPATION_PROFILES
+from scripts.occupation_classifier import OCCUPATION_PROFILES, iso7243_class
 
-print(f"{'Occupation':<44}{'M(W)':>6}{'RAL':>7}{'REL':>7}{'MOD':>5}{'HIGH':>6}{'EXT':>5}")
+print(f"{'Occupation':<44}{'M(W)':>6}{'ISO':>4}{'RAL':>7}{'REL':>7}{'EXT':>7}  heat source")
 for key, p in OCCUPATION_PROFILES.items():
-    m = p['metabolic_rate_W']
-    ral = 59.9 - 14.1 * math.log10(m)
-    rel = 56.7 - 11.5 * math.log10(m)
     t = p['thresholds']
-    print(f"{p['label']:<44}{m:>6}{ral:>7.1f}{rel:>7.1f}{t['moderate']:>5}{t['high']:>6}{t['extreme']:>5}")
+    print(f"{p['label']:<44}{p['metabolic_rate_W']:>6}{iso7243_class(p['metabolic_rate_W']):>4}"
+          f"{t['moderate']:>7.1f}{t['high']:>7.1f}{t['extreme']:>7.1f}  {'yes' if p['heat_source'] else ''}")

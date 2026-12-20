@@ -8,7 +8,7 @@ from datetime import datetime
 for city in list(PAKISTAN_CITIES.keys()):
     try:
         df = fetch_weather(city=city)
-        df = add_wbgt_to_df(df)
+        df = add_wbgt_to_df(df, *PAKISTAN_CITIES[city])
         nh = datetime.now().hour
         rows = df[df['time'].dt.hour == nh]
         cur = rows.iloc[0] if len(rows) else df.iloc[0]

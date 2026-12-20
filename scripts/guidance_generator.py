@@ -100,6 +100,15 @@ def ltr(text):
     return '\u2066' + text.replace(' ', '\u00a0') + '\u2069'
 
 
+def hours_ur(text):
+    # '05:00-07:00, 21:00-22:00' -> '05:00 سے 07:00 اور 21:00 سے 22:00' (no hyphens to break or misread)
+    parts = []
+    for r in filter(None, (x.strip() for x in text.split(','))):
+        a, _, b = r.replace('\u2011', '-').partition('-')
+        parts.append(f'{ltr(a)} سے {ltr(b)}' if b else ltr(a))
+    return ' اور '.join(parts)
+
+
 TIER_EN = {'EXTREME': 'extreme risk', 'HIGH': 'high risk', 'MODERATE': 'moderate risk', 'SAFE': 'low risk'}
 TIER_UR = {'EXTREME': 'شدید خطرہ', 'HIGH': 'زیادہ خطرہ', 'MODERATE': 'درمیانہ خطرہ', 'SAFE': 'کم خطرہ'}
 
@@ -124,48 +133,72 @@ GUIDANCE_SCHEMA = types.Schema(
 )
 
 
-def _work_rest_for(occupation_label, risk_level):
+def _occ_key(occupation_label):
     try:
         from scripts.occupation_classifier import OCCUPATION_PROFILES
     except ImportError:
         from occupation_classifier import OCCUPATION_PROFILES
-    if risk_level == 'SAFE':
-        return 60, 0
-    for profile in OCCUPATION_PROFILES.values():
+    for key, profile in OCCUPATION_PROFILES.items():
         if profile['label'] == occupation_label:
-            return profile['work_rest'].get(risk_level.lower(), (60, 0))
-    return 60, 0
+            return key, profile
+    return None, None
+
+
+def _work_minutes(occupation_label, wbgt, acclimatized=True):
+    # NIOSH work period per hour (60/45/30/15, or 0) for this WBGT
+    try:
+        from scripts.occupation_classifier import allowed_work_minutes
+    except ImportError:
+        from occupation_classifier import allowed_work_minutes
+    key, _ = _occ_key(occupation_label)
+    return allowed_work_minutes(wbgt, key, acclimatized) if key else 60
 
 
 def hours_text(ranges):
-    return ', '.join(f'{a:02d}:00-{b:02d}:00' for a, b in ranges) if ranges else ''
+    # non-breaking hyphen keeps each range on one line
+    return ', '.join(f'{a:02d}:00\u2011{b:02d}:00' for a, b in ranges) if ranges else ''
 
 
 def official_guidance(occupation_label, risk_level, wbgt, when, ranges, found):
     # fixed text for officials / employers, no LLM
-    w, r = _work_rest_for(occupation_label, risk_level)
+    w = _work_minutes(occupation_label, wbgt)
+    r = 60 - w
     occ_ur = URDU_LABELS.get(occupation_label, occupation_label)
     hrs = hours_text(ranges)
     t = when.strftime('%H:%M')
 
     en = [f'• {occupation_label}: {TIER_EN[risk_level]} (WBGT {wbgt:.1f} °C at {t}).']
-    ur = [f'• {occ_ur}: {TIER_UR[risk_level]}، {ltr(f"WBGT {wbgt:.1f} °C")}، وقت {ltr(t)}۔']
+    ur = [f'• {occ_ur}: {TIER_UR[risk_level]}، {ltr(f"WBGT {wbgt:.1f} °C")}، وقت {ltr(t)} بجے۔']
 
     if risk_level == 'SAFE':
         en.append('• No work limit needed. Keep drinking water available.')
         ur.append('• کام کی کوئی حد نہیں۔ پینے کا پانی دستیاب رکھیں۔')
+    elif risk_level == 'MODERATE':
+        wu = _work_minutes(occupation_label, wbgt, acclimatized=False)
+        en.append('• No limit for workers used to the heat.'
+                  + (f' New or returning workers: {wu} min work and {60 - wu} min rest in shade each hour.' if wu
+                     else ' New or returning workers should not do this work now.'))
+        ur.append('• گرمی کے عادی مزدوروں کے لیے کوئی حد نہیں۔'
+                  + (f' نئے یا چھٹی سے لوٹنے والے مزدور: ہر گھنٹے میں {wu} منٹ کام اور {60 - wu} منٹ چھاؤں میں آرام۔' if wu
+                     else ' نئے یا چھٹی سے لوٹنے والے مزدور ابھی یہ کام نہ کریں۔'))
+    elif risk_level == 'HIGH':
+        en.append(f'• Safe limit: {w} min work and {r} min rest in shade each hour.')
+        ur.append(f'• محفوظ حد: ہر گھنٹے میں {w} منٹ کام اور {r} منٹ چھاؤں میں آرام۔')
     else:
-        en.append(f'• Safe limit: {w} min work and {r} min rest in shade each hour.'
-                  + (' Stop this work if possible.' if risk_level == 'EXTREME' else ''))
-        ur.append(f'• محفوظ حد: ہر گھنٹے میں {w} منٹ کام اور {r} منٹ چھاؤں میں آرام۔'
-                  + (' ہو سکے تو یہ کام روک دیں۔' if risk_level == 'EXTREME' else ''))
+        en.append('• Above the NIOSH limit even with 15 min of work per hour. Stop or postpone this work; allow only short, essential tasks.')
+        ur.append('• ہر گھنٹے میں صرف 15 منٹ کام بھی محفوظ حد سے زیادہ ہے۔ یہ کام روک دیں یا بعد میں کروائیں؛ صرف ضروری اور مختصر کام کروائیں۔')
+
+    _, prof = _occ_key(occupation_label)
+    if prof and prof.get('heat_source'):
+        en.append('• This work also has heat from furnaces, ovens or machines, which this outdoor reading does not include, so the real risk is higher than shown.')
+        ur.append('• اس کام میں بھٹی، تندور یا مشینوں کی گرمی بھی ہوتی ہے جو باہر کی اس پیمائش میں شامل نہیں، اس لیے اصل خطرہ دکھائے گئے سے زیادہ ہے۔')
 
     if found:
         en.append(f'• Lower-risk hours today: {hrs}. Move heavy work to these hours. Where there is an employer, rest time should be paid.')
-        ur.append(f'• آج کم خطرے کے اوقات: {ltr(hrs)}۔ بھاری کام ان اوقات میں کروائیں۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
+        ur.append(f'• آج کم خطرے کے اوقات {hours_ur(hrs)} ہیں۔ بھاری کام ان اوقات میں کروائیں۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
     else:
         en.append(f'• No lower-risk hours today. Coolest hours: {hrs}. Where there is an employer, rest time should be paid.')
-        ur.append(f'• آج کم خطرے کا کوئی وقت نہیں۔ سب سے ٹھنڈے اوقات: {ltr(hrs)}۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
+        ur.append(f'• آج کم خطرے کا کوئی وقت نہیں۔ سب سے ٹھنڈے اوقات {hours_ur(hrs)} ہیں۔ جہاں مالک ہو، آرام کے وقت کی اجرت نہ کاٹی جائے۔')
 
     return '\n'.join(en), '\n'.join(ur)
 
@@ -223,16 +256,17 @@ Return a JSON object with exactly two keys: "english" and "urdu".
         data = json.loads(response.text)
         eng = str(data.get("english", "")).strip()
         urdu = str(data.get("urdu", "")).strip()
-        return f"{eng}\n{DANGER_EN}", f"{urdu}\n{DANGER_UR}"
+        return f"{eng}\n{DANGER_EN}", f"{urdu}\n{DANGER_UR}", True
 
     except Exception as e:
         hrs_en = f' ({cooler_hours})' if cooler_hours else ''
-        hrs_ur = f' ({ltr(cooler_hours)})' if cooler_hours else ''
+        hrs_ur = f'، یعنی {hours_ur(cooler_hours)} کے دوران' if cooler_hours else ''
         return (
             f"• Do your heaviest work in the cooler hours{hrs_en}. Take short breaks in shade.\n"
             "• Drink water or ORS every 15-20 minutes. Put a wet cloth on your head and neck.\n" + DANGER_EN,
             f"• سب سے بھاری کام ٹھنڈے وقت میں کریں{hrs_ur}۔ تھوڑی تھوڑی دیر چھاؤں میں آرام کریں۔\n"
-            "• ہر 15-20 منٹ بعد پانی یا او آر ایس پیئیں۔ سر اور گردن پر گیلا کپڑا رکھیں۔\n" + DANGER_UR
+            "• ہر 15-20 منٹ بعد پانی یا او آر ایس پیئیں۔ سر اور گردن پر گیلا کپڑا رکھیں۔\n" + DANGER_UR,
+            False
         )
 
 
@@ -269,12 +303,12 @@ def generate_all_sample_guidance():
         print("-" * 65)
 
         try:
-            eng, urdu = generate_guidance(label, risk, wbgt, hour)
+            eng, urdu, _ = generate_guidance(label, risk, wbgt, hour)
         except Exception as e:
             print(f"   ⚠️ Error, retrying in 10 seconds... ({e})")
             time.sleep(10)
             try:
-                eng, urdu = generate_guidance(label, risk, wbgt, hour)
+                eng, urdu, _ = generate_guidance(label, risk, wbgt, hour)
             except Exception:
                 eng, urdu = "Retry failed — skipping this entry", "Retry failed — skipping this entry"
 

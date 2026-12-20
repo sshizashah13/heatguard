@@ -25,6 +25,7 @@ from scripts.wbgt_calculator import add_wbgt_to_df
 from scripts.occupation_classifier import (
     OCCUPATION_PROFILES, classify_all_occupations,
     get_work_rest, apply_el_nino_adjustment, EL_NINO_ACTIVE, classify_risk,
+    rel_exceedance,
     low_risk_hours
 )
 from scripts.guidance_generator import generate_guidance, official_guidance, hours_text
@@ -751,7 +752,7 @@ def current_row(df):
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def _fetch_live_all():
-    return {c: add_wbgt_to_df(df) for c, df in fetch_all_cities_live().items()}
+    return {c: add_wbgt_to_df(df, *PAKISTAN_CITIES[c]) for c, df in fetch_all_cities_live().items()}
 
 
 @st.cache_resource
@@ -796,7 +797,7 @@ def load_all_cities(live_data, el_nino_active=False):
                 'WBGT (°C)': round(wbgt, 1),
                 'Temp (°C)': round(float(cur_city['temp_c']), 1),
                 'Humidity (%)': int(cur_city['rh_pct']),
-                'OMGI': round(float(max(1.0, (wbgt - 22.0) / (32.0 - 22.0) * 10)), 1),
+                'Heavy work vs NIOSH REL (°C)': rel_exceedance(wbgt, 'construction_laborer'),
                 'Heavy Worker Risk': classify_risk(wbgt, 'construction_laborer'),
                 'Light Worker Risk': classify_risk(wbgt, 'street_vendor'),
             })
@@ -815,7 +816,7 @@ def load_all_cities(live_data, el_nino_active=False):
 def load_2015():
     df = pd.read_csv('data/karachi_2015_heatwave.csv')
     df['time'] = pd.to_datetime(df['time'])
-    return add_wbgt_to_df(df)
+    return add_wbgt_to_df(df, *PAKISTAN_CITIES['Karachi'])
 
 # ── SIDEBAR ────────────────────────────────────────────────────────────────
 with st.sidebar:
@@ -931,8 +932,8 @@ else:
 
 risk     = cur[f'risk_{occ_key}']
 wbgt_val = cur['WBGT']
-omgi_val = cur['OMGI']
-wm, rm   = get_work_rest(risk, occ_key)
+rel_x    = rel_exceedance(wbgt_val, occ_key)
+wm, rm   = get_work_rest(risk, occ_key, wbgt_val)
 rc       = RC[risk]
 ex_count = sum(1 for o in OCCUPATION_PROFILES if cur[f'risk_{o}'] == 'EXTREME')
 ex_hrs   = int((df[f'risk_{occ_key}'] == 'EXTREME').sum())
@@ -1001,8 +1002,9 @@ if el_nino:
 # ── METRICS ───────────────────────────────────────────────────────────────
 el_sub = "+1.2°C El Niño applied" if el_nino else "No seasonal adjustment"
 wr_str = ("No limit, keep water available" if risk == 'SAFE'
-          else f"Max {wm} min work · {rm} min shade rest per hour"
-               + (" · stop if possible" if risk == 'EXTREME' else ""))
+          else "No limit for workers used to the heat · new workers need breaks" if risk == 'MODERATE'
+          else f"Max {wm} min work · {rm} min shade rest per hour" if risk == 'HIGH'
+          else "Above the NIOSH limit even at 15 min work per hour · stop or postpone")
 
 st.markdown(f"""
 <div class="metrics-row">
@@ -1010,13 +1012,13 @@ st.markdown(f"""
     <div class="metric-glow"></div>
     <div class="m-label">Current WBGT</div>
     <div class="m-value">{wbgt_val:.1f}°C</div>
-    <div class="m-sub">Wet-Bulb Globe Temperature — combines heat, humidity and sun to measure what the body actually feels. Above 32°C is dangerous for heavy outdoor work.</div>
+    <div class="m-sub">Wet-Bulb Globe Temperature — combines heat, humidity and sun to measure what the body actually feels. The safe level depends on how hard the job is.</div>
   </div>
   <div class="metric-card" style="--c:#a78bfa">
     <div class="metric-glow"></div>
-    <div class="m-label">OMGI Score</div>
-    <div class="m-value">{omgi_val:.1f}</div>
-    <div class="m-sub">Occupational Mortality Gap Index — quantifies the thermal exposure gap of an outdoor worker above a climate-controlled indoor reference (22°C).</div>
+    <div class="m-label">Above NIOSH Limit</div>
+    <div class="m-value">{rel_x:+.1f}°C</div>
+    <div class="m-sub">WBGT minus the NIOSH recommended exposure limit (REL) for this job at a full hour of work. Above zero, work time must be cut.</div>
   </div>
   <div class="metric-card" style="--c:{rc['hex']}">
     <div class="metric-glow"></div>
@@ -1086,7 +1088,7 @@ for lvl, val in thresh.items():
     fig1.add_hline(
         y=val, line_dash="dot",
         line_color=tc[lvl], line_width=1, opacity=0.5,
-        annotation_text=f"{lvl.upper()} {val}°C",
+        annotation_text=f"{lvl.upper()} {val:.1f}°C",
         annotation_font_size=9,
         annotation_font_color=tc[lvl],
         annotation_position="right"
@@ -1095,35 +1097,34 @@ for lvl, val in thresh.items():
 fig1.update_layout(**PT, height=380, yaxis_title='WBGT °C', showlegend=False)
 st.plotly_chart(fig1, use_container_width=True, config={'displayModeBar': False, 'staticPlot': False, 'scrollZoom': False})
 
-# OMGI
-st.markdown("""
+# NIOSH REL exceedance
+st.markdown(f"""
 <div class="section-hdr" style="margin-top:28px">
-    <div class="sec-title">Occupational Mortality Gap Index (OMGI)</div>
-    <div class="sec-cap">Thermal exposure gap index above climate-controlled baseline (22°C)</div>
+    <div class="sec-title">Margin Above the NIOSH Limit</div>
+    <div class="sec-cap">WBGT minus the NIOSH recommended exposure limit (REL) · {occ_label}</div>
 </div>
 """, unsafe_allow_html=True)
 
-peak_idx  = df['OMGI'].argmax()
+df['rel_x'] = df['WBGT'].map(lambda w: rel_exceedance(w, occ_key))
+peak_idx  = df['rel_x'].argmax()
 peak_time = df.loc[peak_idx, 'time']
-peak_omgi = df['OMGI'].max()
+peak_rel  = df['rel_x'].max()
 
 fig2 = go.Figure()
 fig2.add_trace(go.Scatter(
-    x=df['time'], y=df['OMGI'],
-    fill='tozeroy',
+    x=df['time'], y=df['rel_x'],
     line=dict(color='#a78bfa', width=1.5),
-    fillcolor='rgba(167,139,250,0.07)',
     mode='lines',
-    hovertemplate='<b>%{x|%d %b %H:%M}</b><br>OMGI: %{y:.1f}<extra></extra>'
+    hovertemplate='<b>%{x|%d %b %H:%M}</b><br>Above REL: %{y:+.1f}°C<extra></extra>'
 ))
-fig2.add_hline(y=1.0, line_dash="dot",
-               line_color='rgba(255,255,255,0.12)', line_width=1,
-               annotation_text="Indoor Reference (1.0)",
+fig2.add_hline(y=0, line_dash="dot",
+               line_color='rgba(255,255,255,0.25)', line_width=1,
+               annotation_text="NIOSH REL (full-hour work)",
                annotation_font_size=9,
-               annotation_font_color='rgba(240,236,232,0.2)')
+               annotation_font_color='rgba(240,236,232,0.35)')
 fig2.add_annotation(
-    x=peak_time, y=peak_omgi,
-    text=f"Peak {peak_omgi:.1f}",
+    x=peak_time, y=peak_rel,
+    text=f"Peak {peak_rel:+.1f}°C",
     showarrow=True, arrowhead=0, arrowwidth=1,
     arrowcolor='#a78bfa',
     font=dict(color='#c4b5fd', size=10),
@@ -1131,14 +1132,14 @@ fig2.add_annotation(
     bordercolor='rgba(139,92,246,0.3)',
     borderpad=4
 )
-fig2.update_layout(**PT, height=260, yaxis_title='Index Units', showlegend=False)
+fig2.update_layout(**PT, height=260, yaxis_title='°C above REL', showlegend=False)
 st.plotly_chart(fig2, use_container_width=True, config={'displayModeBar': False})
 
 # ── OCCUPATION GRID ────
-st.markdown("""
+st.markdown(f"""
 <div class="section-hdr" style="margin-top:28px">
-    <div class="sec-title">All 24 Occupations</div>
-    <div class="sec-cap">Sorted by current risk severity - highest first</div>
+    <div class="sec-title">All {len(OCCUPATION_PROFILES)} Occupations</div>
+    <div class="sec-cap">Sorted by current risk severity - highest first · * also works near furnaces or ovens, real risk is higher</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -1153,12 +1154,13 @@ for occ, profile in sorted_occs:
     col = RC[r]['hex']
     bg  = RC[r]['bg']
     brd = RC[r]['border']
-    w, rest = get_work_rest(r, occ)
-    wr_txt = "no limit" if r == 'SAFE' else f"{w}m work / {rest}m rest"
+    w, rest = get_work_rest(r, occ, cur['WBGT'])
+    wr_txt = ("no limit" if r == 'SAFE' else "no limit if used to heat" if r == 'MODERATE'
+              else f"{w}m work / {rest}m rest" if r == 'HIGH' else "stop or postpone")
     occ_html += f"""
     <div class="occ-row">
         <div class="occ-stripe" style="background:{col}; opacity:0.65"></div>
-        <div class="occ-name">{profile['label']}</div>
+        <div class="occ-name">{profile['label']}{' *' if profile['heat_source'] else ''}</div>
         <div class="occ-wr-txt">{wr_txt}</div>
         <div class="occ-pill" style="color:{col}; background:{bg}; border:1px solid {brd}">{r}</div>
     </div>"""
@@ -1210,8 +1212,10 @@ if gen:
     with st.spinner(""):
         try:
             current_hour = cur['time'].hour if isinstance(cur['time'], pd.Timestamp) else now_pk().hour
-            eng_text, urdu_text = generate_guidance(occ_label, risk, wbgt_val, current_hour,
-                                                    hours_text(safe_ranges))
+            eng_text, urdu_text, from_model = generate_guidance(occ_label, risk, wbgt_val, current_hour,
+                                                                hours_text(safe_ranges))
+            if not from_model:
+                st.caption("The AI service did not respond, so fixed standard advice is shown.")
             eng_text, urdu_text = bullets_to_lines(eng_text), bullets_to_lines(urdu_text)
 
             st.markdown(f"""
@@ -1251,9 +1255,9 @@ if "2015" in view_mode:
             <div class="v-sub">June 22, 2015</div>
         </div>
         <div class="val-card">
-            <div class="v-label">Peak OMGI</div>
-            <div class="v-val">{df['OMGI'].max():.1f}</div>
-            <div class="v-sub">Thermal gap at peak</div>
+            <div class="v-label">Peak Above NIOSH REL</div>
+            <div class="v-val">{rel_exceedance(df['WBGT'].max(), occ_key):+.1f}°C</div>
+            <div class="v-sub">{occ_label[:22]}, full-hour work</div>
         </div>
         <div class="val-card">
             <div class="v-label">Sustained Risk</div>
@@ -1318,7 +1322,7 @@ else:
         column_config={
             "WBGT (°C)": st.column_config.NumberColumn(format="%.1f"),
             "Temp (°C)": st.column_config.NumberColumn(format="%.1f"),
-            "OMGI": st.column_config.NumberColumn(format="%.1f"),
+            "Heavy work vs NIOSH REL (°C)": st.column_config.NumberColumn(format="%+.1f"),
         },
     )
 
@@ -1333,7 +1337,7 @@ else:
         <strong style="color:{top_risk_col}">{top_city['WBGT (°C)']:.1f}°C</strong>
         — heavy workers here face
         <strong style="color:{top_risk_col}">{top_city['Heavy Worker Risk']} RISK</strong>
-        with an OMGI of {top_city['OMGI']:.1f}.
+        ({top_city['Heavy work vs NIOSH REL (°C)']:+.1f}°C relative to the NIOSH limit for heavy work).
     </div>
     """, unsafe_allow_html=True)
 
@@ -1358,8 +1362,8 @@ st.markdown("""
         </div>
     </div>
     <div class="footer-sources">
-        WBGT · Stull (2011) formula<br>
-        Thresholds · NIOSH / ISO 7243:2017<br>
+        WBGT · Liljegren et al. (2008)<br>
+        Thresholds · NIOSH (2016) RAL / REL<br>
         El Niño · Climate Impact Lab (2026)<br>
         Weather · Open-Meteo Archive API
     </div>
