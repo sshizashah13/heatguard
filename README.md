@@ -12,7 +12,7 @@ A construction laborer and a delivery rider on the same Karachi street corner at
 
 ## What It Does
 
-HeatGuard pulls hourly meteorological data from Open-Meteo, computes Wet-Bulb Globe Temperature (WBGT) using the Stull (2011) wet-bulb equation alongside an outdoor solar and wind weighting correction (ISO 7243:2017), and classifies thermal risk across 24 occupation profiles calibrated to NIOSH metabolic limits. 
+HeatGuard pulls hourly meteorological data from Open-Meteo and computes Wet-Bulb Globe Temperature (WBGT) with the Liljegren et al. (2008) model: globe temperature and natural wet-bulb temperature are solved from their energy balances (`scripts/liljegren.py`, a Python port of Liljegren's C code). Each of 24 occupation profiles gets risk tiers from the NIOSH (2016) exposure limits for its metabolic rate. Five profiles that also work near furnaces or ovens are flagged, because outdoor WBGT leaves out that heat.
 
 It then generates task-specific safety guidance in English and native Urdu script (اردو) using Gemini 3.6 Flash, calibrated to approximately a fifth-grade literacy level and grounded in realistic workplace microclimates.
 
@@ -22,32 +22,35 @@ The system is retrospectively evaluated against documented conditions of the Jun
 
 ## Key Findings from 2015 Validation
 
-- **Peak WBGT:** Estimated WBGT peaked at **33.7 °C on June 22, 2015** (coinciding with the Pakistan Meteorological Department's documented severe heatwave window).
-- **Occupational Differentiation:** At peak WBGT, 21 of 24 occupation profiles reached the EXTREME risk tier, whereas lower-exertion profiles (delivery riders, vendors, truck drivers) remained at HIGH risk.
-- **Sustained Exposure:** Model outputs reveal a continuous **92-hour EXTREME risk window** for high-radiant steel/glass furnace workers under profile thresholds (June 19–23).
-- **Peak OMGI:** Peak Occupational Mortality Gap Index reached **11.7**, quantifying an environmental heat exposure gap significantly above an indoor climate-controlled reference.
+Full numbers: `documentation/revision_results.md` (made by `python -m scripts.revision_analysis`).
+
+- **Peak WBGT:** 37.7 °C at 14:00 on 22 June 2015 (ERA5 inputs). With the airport station's temperature, humidity and wind the peak is 34.9 °C at the same hour.
+- **Specific to 2015:** for each of the 19 outdoor profiles, the 18–25 June window of 2015 has more EXTREME hours than the same window in any of the other 14 years from 2010 to 2024.
+- **Every outdoor profile reached EXTREME** at the peak hour. Heavy outdoor work (construction, road paving) also passes its EXTREME limit for some hours in most ordinary Junes, which is what the NIOSH limits say about that work in Karachi's summer.
+- **Reanalysis bias:** ERA5 daily maximum air temperature was 1.0–4.6 °C below the station's during 17–25 June 2015.
 
 ---
 
-## Occupational Mortality Gap Index (OMGI)
+## Risk tiers
 
-The Occupational Mortality Gap Index (OMGI) is a normalized metric introduced in this project to summarize environmental heat exposure inequality. It quantifies how far ambient WBGT exceeds a climate-controlled indoor reference baseline ($W_{\text{ref}} = 22\text{ }^\circ\text{C}$):
+| Tier | WBGT range | Advice |
+|---|---|---|
+| SAFE | below the NIOSH RAL | no limit |
+| MODERATE | RAL to REL | no limit for acclimatized workers; breaks for new or returning workers |
+| HIGH | REL to the REL at 15 min of work per hour | work–rest cycle from the NIOSH 45/30/15-minute curves |
+| EXTREME | above the REL at 15 min of work per hour | stop or postpone the work |
 
-$$
-\text{OMGI} = \max\left(1, 10 \cdot \frac{\text{WBGT} - W_{\text{ref}}}{W_{\text{ext}} - W_{\text{ref}}}\right)
-$$
-
-where $W_{\text{ext}} = 32^\circ\text{C}$ corresponds to the EXTREME threshold of a heavy-labor worker. During the June 22, 2015 Karachi peak, the OMGI reached 11.7.
+RAL = 59.9 − 14.1 log₁₀M and REL = 56.7 − 11.5 log₁₀M (M in W). For the shorter work periods M is the time-weighted average of the work rate and rest at 115 W. `REL exceedance` (WBGT − REL) is shown in °C for each job.
 
 ---
 
 ## Occupation Profiles
 
-24 Pakistan-specific worker categories with individual WBGT thresholds and NIOSH-anchored work/rest allocations:
+24 Pakistan-specific worker categories, each with a metabolic rate and ISO 7243 metabolic class:
 
-Salt pan workers · Steel / glass furnace workers · Brick kiln workers (Bhatta Mazdoor) · Tandoor bakers · Road pavers / asphalt layers · Sewage / manhole workers · Open drain cleaners (Naali safai wala) · Cotton pickers · Fishermen (Machera) · Rickshaw drivers · Scrap collectors (Kabari wala) · Construction laborers · and 12 more.
+Salt pan workers · Steel / glass furnace workers* · Brick kiln workers (Bhatta Mazdoor)* · Tandoor bakers* · Textile mill workers* · Road pavers / asphalt layers · Sewage / manhole workers · Open drain cleaners (Naali safai wala) · Cotton pickers · Fishermen (Machera) · Rickshaw drivers · Scrap collectors (Kabari wala) · Construction laborers · and more.
 
-Thresholds are set lower for occupations with high metabolic rates or high radiant heat exposure. For example, a salt pan worker's EXTREME threshold is set to 28 °C WBGT rather than 32 °C to account for ground radiation reflected off white salt flats.
+\* Heat-source jobs. Their tiers use outdoor WBGT only, so they are a lower bound; the app says so in its guidance.
 
 ---
 
@@ -75,16 +78,20 @@ heatguard/
 │   └── app.py                     # Streamlit web interface
 ├── scripts/
 │   ├── fetch_weather.py           # Open-Meteo API fetching (13 Pakistani cities)
-│   ├── wbgt_calculator.py         # Stull (2011) WBGT calculation & ISO 7243 weighting
-│   ├── occupation_classifier.py   # 24 profile thresholds, NIOSH schedules, OMGI
+│   ├── liljegren.py               # Liljegren et al. (2008) WBGT model (port of the C code)
+│   ├── wbgt_calculator.py         # Adds WBGT columns to a weather table
+│   ├── occupation_classifier.py   # 24 profiles, NIOSH RAL/REL tiers, work periods
 │   ├── threshold_check.py         # Profile threshold & NIOSH formula verification
 │   ├── sustained_exposure.py      # Multi-day exposure run analysis script
+│   ├── revision_analysis.py       # 2015 vs 2010–2024, station comparison, sensitivity
 │   ├── make_figures.py            # Draws Fig. 1 (hourly WBGT, 18–25 June 2015)
 │   └── guidance_generator.py      # Gemini structured JSON bilingual guidance engine
 ├── figures/
 │   └── fig1_wbgt_2015.png / .pdf  # Fig. 1 of the paper
 └── data/
-    ├── karachi_2015_heatwave.csv  # Historical ERA5 meteorological dataset (192 records)
+    ├── karachi_june_<year>.csv    # ERA5 (Open-Meteo), Karachi, June 2010–2024
+    ├── opkc_isd_<year>.json       # NOAA ISD hourly reports, Jinnah Intl Airport, June 2014–2016
+    ├── karachi_2015_heatwave.csv  # 18–25 June 2015 (192 records)
     └── sustained_exposure_2015.csv # EXTREME hours and longest runs per profile (Table II)
 
 ```
@@ -112,7 +119,7 @@ GEMINI_API_KEY=your_key_here
 
 ## References
 
-* Stull, R. (2011). Wet-Bulb Temperature from Relative Humidity and Air Temperature. *Journal of Applied Meteorology and Climatology*, 50(11), 2267–2269.
+* Liljegren, J. C., Carhart, R. A., Lawday, P., Tschopp, S., & Sharp, R. (2008). Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements. *Journal of Occupational and Environmental Hygiene*, 5(10), 645–655.
 * NIOSH (2016). *Criteria for a Recommended Standard: Occupational Exposure to Heat and Hot Environments*. DHHS (NIOSH) Publication No. 2016-106.
 * ISO 7243:2017. *Ergonomics of the thermal environment — Assessment of heat stress using the WBGT (Wet Bulb Globe Temperature) index*.
 * Chaudhry, Q. Z., et al. (2015). *Technical Report on Karachi Heat Wave June 2015*. Ministry of Climate Change, Government of Pakistan.
