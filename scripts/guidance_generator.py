@@ -14,7 +14,9 @@ try:
 except Exception:
     api_key = os.getenv('GEMINI_API_KEY', '')
 
-client = genai.Client(api_key=api_key)
+# fail fast: if the model is slow or unavailable the fixed advice is shown instead of a spinner
+client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
+    timeout=30000, retry_options=types.HttpRetryOptions(attempts=1)))
 
 MODEL = 'models/gemini-3.6-flash'
 

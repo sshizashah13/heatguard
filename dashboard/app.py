@@ -962,7 +962,7 @@ st.markdown(f"""
     <div class="hero-h1">Who Gets<br><span class="hero-accent">Warned?</span></div>
     <div class="hero-desc">
         Real-time heat stress classification for 24 categories of informal workers
-        in {city} : powered by WBGT science, not heat index guesswork.
+        in {city}: powered by WBGT science, not heat index guesswork.
     </div>
 </div>
 """, unsafe_allow_html=True)
@@ -1095,7 +1095,7 @@ for lvl, val in thresh.items():
     )
 
 fig1.update_layout(**PT, height=380, yaxis_title='WBGT °C', showlegend=False)
-st.plotly_chart(fig1, use_container_width=True, config={'displayModeBar': False, 'staticPlot': False, 'scrollZoom': False})
+st.plotly_chart(fig1, width='stretch', config={'displayModeBar': False, 'staticPlot': False, 'scrollZoom': False})
 
 # NIOSH REL exceedance
 st.markdown(f"""
@@ -1133,7 +1133,7 @@ fig2.add_annotation(
     borderpad=4
 )
 fig2.update_layout(**PT, height=260, yaxis_title='°C above REL', showlegend=False)
-st.plotly_chart(fig2, use_container_width=True, config={'displayModeBar': False})
+st.plotly_chart(fig2, width='stretch', config={'displayModeBar': False})
 
 # ── OCCUPATION GRID ────
 st.markdown(f"""
@@ -1198,7 +1198,7 @@ st.markdown("""
 
 bc1, bc2 = st.columns([1, 2])
 with bc1:
-    gen = st.button(f"Worker guidance: {occ_label[:22]}...", type="primary")
+    gen = st.button(f"Worker guidance: {occ_label if len(occ_label) <= 25 else occ_label[:22] + '...'}", type="primary")
 with bc2:
     st.markdown(
         "<div style='padding-top:10px; font-size:11px; color:rgba(240,236,232,0.22); line-height:1.75'>"
@@ -1317,7 +1317,7 @@ else:
 
     st.dataframe(
         styled,
-        use_container_width=True,
+        width='stretch',
         hide_index=True,
         column_config={
             "WBGT (°C)": st.column_config.NumberColumn(format="%.1f"),
@@ -1335,8 +1335,8 @@ else:
         <strong style="color:rgba(240,236,232,0.8)">{top_city['City']}</strong>
         has the highest current WBGT at
         <strong style="color:{top_risk_col}">{top_city['WBGT (°C)']:.1f}°C</strong>
-        — heavy workers here face
-        <strong style="color:{top_risk_col}">{top_city['Heavy Worker Risk']} RISK</strong>
+        — heavy workers here are at the
+        <strong style="color:{top_risk_col}">{top_city['Heavy Worker Risk']}</strong> tier
         ({top_city['Heavy work vs NIOSH REL (°C)']:+.1f}°C relative to the NIOSH limit for heavy work).
     </div>
     """, unsafe_allow_html=True)
@@ -1365,7 +1365,7 @@ st.markdown("""
         WBGT · Liljegren et al. (2008)<br>
         Thresholds · NIOSH (2016) RAL / REL<br>
         El Niño · Climate Impact Lab (2026)<br>
-        Weather · Open-Meteo Archive API
+        Weather · Open-Meteo forecast and ERA5 archive
     </div>
 </div>
 """, unsafe_allow_html=True)
