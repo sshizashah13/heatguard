@@ -157,7 +157,7 @@ def main():
                        profiles_ext_at_peak=sum(pkr.WBGT >= lim[k] for k in OUT), hours_all_ext=int((wy['WBGT'] >= top).sum()),
                        shoe=int((wy['WBGT'] >= lim['shoe_shiner']).sum()), rickshaw=int((wy['WBGT'] >= lim['rickshaw_driver']).sum()),
                        construction=int((wy['WBGT'] >= lim['construction_laborer']).sum())))
-    say(f"Per year (window); hours_all_ext = hours with all {len(OUT)} outdoor profiles at EXTREME (WBGT >= {top:.1f} °C):")
+    say(f"Per year (window); hours_all_ext = hours with all {len(OUT)} outdoor profiles at EXTREME (WBGT >= {top:.2f} °C):")
     say(pd.DataFrame(yr).to_string(index=False))
     pd.DataFrame(yr).to_csv('data/revision_years.csv', index=False)
     T15.to_csv('data/revision_profiles.csv', index=False)

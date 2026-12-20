@@ -43,7 +43,7 @@ Fruit & Vegetable Seller (Sabzi Mandi) 220 32.0          52        5.7        41
                   Construction Laborer 450 30.3          82       42.4        71           2024              14          1
             Road Paver / Asphalt Layer 470 30.1          85       46.4        73           2024              14          1
 2015 has the most EXTREME hours for 19 of 19 outdoor profiles
-Per year (window); hours_all_ext = hours with all 19 outdoor profiles at EXTREME (WBGT >= 32.5 °C):
+Per year (window); hours_all_ext = hours with all 19 outdoor profiles at EXTREME (WBGT >= 32.54 °C):
  year  peak    peak_time  Tmax  profiles_ext_at_peak  hours_all_ext  shoe  rickshaw  construction
  2010 31.20 25 Jun 14:00  33.5                    12              0     0         0            44
  2011 32.35 18 Jun 14:00  34.0                    18              0     0         9            24
