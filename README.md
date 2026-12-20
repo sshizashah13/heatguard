@@ -101,7 +101,7 @@ heatguard/
 ## Run Locally
 
 ```bash
-git clone [https://github.com/sshizashah13/heatguard.git](https://github.com/sshizashah13/heatguard.git)
+git clone https://github.com/sshizashah13/heatguard.git
 cd heatguard
 pip install -r requirements.txt
 streamlit run dashboard/app.py
